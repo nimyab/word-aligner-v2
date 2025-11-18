@@ -1,0 +1,66 @@
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.git
+.gitignore
+.venv
+venv
+*.md
+README*
+LICENSE*
+*.txt
+!requirements.txt
+tests/
+test/
+docs/
+examples/
+benchmarks/
+.cache
+
+# Git
+.github
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environment
+venv/
+ENV/
+
+# IDE specific files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Docker
+.dockerignore
+Dockerfile
+docker-compose*.yml
+
+# Logs
+*.log
+
+# Other
+.DS_Store
