@@ -1,109 +1,97 @@
-from sentence_transformers import SentenceTransformer
-import numpy as np
 import re
+import string
+from simalign import SentenceAligner as SentAligner
 from word_aligner_pb2 import AlignmentResult
 
 
-class Aligner:
+class WordAligner:
     def __init__(self):
-        print('Loading model...')
-        self.model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")
-        print('Model loaded.')
+        # i f
+        # берем выравнивания i (итеративно ищет лучшие совпадения, начиная с пересечения fwd and rev)
+        # и f (в этом выравнивании содержатся совпадения для всех слов из source)
+        # в r находятся выравнивания для всех слов из target, но они не нужны, поэтому используем только 'if'
+        self.aligner = SentAligner(matching_methods='if')
 
     @staticmethod
-    def _tokenize(text):
-        """Простая токенизация по пробелам"""
-        return [
+    def _tokenize(text) -> list[tuple[str, int, int]]:
+        words = [
             (m.group(), m.start(), m.end())
             for m in re.finditer(r'\S+', text)
         ]
+        return words
 
-    def align(self, src_text, target_text, threshold=0.4) -> list[AlignmentResult]:
-        """Выравнивание текстов: для каждого source слова находит ровно один лучший target
+        # пока это оставлю так, нужно проверить как это будет отображаться на фронте
+        # trimmed_words: list[tuple[str, int, int]] = []
+        # for original_word, start_idx, end_idx in words:
+        #     trimmed_word = original_word
+        #     new_start_idx = start_idx
+        #     new_end_idx = end_idx
+        #
+        #     if trimmed_word in string.punctuation:
+        #         continue
+        #
+        #     while trimmed_word[0] in string.punctuation:
+        #         trimmed_word = trimmed_word[1:]
+        #         new_start_idx += 1
+        #
+        #     while trimmed_word and trimmed_word[-1] in string.punctuation:
+        #         trimmed_word = trimmed_word[:-1]
+        #         new_end_idx -= 1
+        #
+        #     if trimmed_word:
+        #         trimmed_words.append((trimmed_word, new_start_idx, new_end_idx))
 
-        Гарантия: каждое source слово имеет ровно 1 target (наилучшее совпадение)
-        """
-        src_text_tokenize = self._tokenize(src_text)
+        return trimmed_words
+
+    def align(self, src_text, target_text) -> list[AlignmentResult]:
+        src_text_tokenize = WordAligner._tokenize(src_text)
         src_text_split = [word for word, _, _ in src_text_tokenize]
-        target_text_tokenize = self._tokenize(target_text)
+        target_text_tokenize = WordAligner._tokenize(target_text)
         target_text_split = [word for word, _, _ in target_text_tokenize]
 
         if len(src_text_split) == 0 or len(target_text_split) == 0:
             raise ValueError("Source or target text is empty")
 
-        # Получаем эмбеддинги для каждого слова
-        src_embeddings = self.model.encode(src_text_split)
-        tgt_embeddings = self.model.encode(target_text_split)
+        alignments = self.aligner.get_word_aligns(src_text_split, target_text_split)
 
-        # Вычисляем матрицу схожести более эффективно
-        similarity_matrix = self._compute_similarity_matrix(
-            src_embeddings, tgt_embeddings,
-            src_text_split, target_text_split
-        )
+        method_alignments: list[AlignmentResult | None] = [None] * len(src_text_split)
+        for method, pairs in alignments.items():
+            for src_idx, tgt_idx in pairs:
+                src_word = src_text_tokenize[src_idx]
+                target_word = target_text_tokenize[tgt_idx]
 
-        # Для каждого source находим ровно один лучший target
-        alignments = self._bidirectional_filter(None, similarity_matrix, threshold)
-
-        method_alignments: list[AlignmentResult] = []
-        for src_idx, tgt_idx in alignments:
-            method_alignments.append(
-                AlignmentResult(
-                    src_word=src_text_tokenize[src_idx][0],
-                    target_word=target_text_tokenize[tgt_idx][0],
-                    src_start=src_text_tokenize[src_idx][1],
-                    src_end=src_text_tokenize[src_idx][2],
-                    target_start=target_text_tokenize[tgt_idx][1],
-                    target_end=target_text_tokenize[tgt_idx][2],
+                alignment_result = AlignmentResult(
+                    src_word=src_word[0],
+                    target_word=target_word[0],
+                    src_start=src_word[1],
+                    src_end=src_word[2],
+                    target_start=target_word[1],
+                    target_end=target_word[2],
                 )
-            )
+                if method == 'itermax':
+                    saved_item = method_alignments[src_idx]
+                    if not saved_item:
+                        method_alignments[src_idx] = alignment_result
+                    else:
+                        saved_distance = min(
+                            abs(saved_item.target_start - alignment_result.src_start),
+                            abs(saved_item.target_start - alignment_result.src_end),
+                            abs(saved_item.target_start - alignment_result.src_start),
+                            abs(saved_item.target_end - alignment_result.src_end),
+                        )
+                        current_distance = min(
+                            abs(alignment_result.target_start - alignment_result.src_start),
+                            abs(alignment_result.target_start - alignment_result.src_end),
+                            abs(alignment_result.target_start - alignment_result.src_start),
+                            abs(alignment_result.target_end - alignment_result.src_end),
+                        )
+
+                        if current_distance < saved_distance:
+                            method_alignments[src_idx] = alignment_result
+
+                # нужно для дополнения выравниваний из itermax, так как этот алгоритм может пропустить некоторые слова из-за неуверенности в них,
+                # но мы хотим чтобы для каждого слова из source было выравнивание и только одно
+                elif method == 'fwd' and not method_alignments[src_idx]:
+                    method_alignments[src_idx] = alignment_result
 
         return method_alignments
-
-    @staticmethod
-    def _compute_similarity_matrix(src_embeddings, tgt_embeddings, src_words, tgt_words):
-        """Вычисляет матрицу схожести с учетом позиции и длины слов
-
-        Сложность: O(n·m·d) где d - размерность эмбеддингов (384)
-        Память: O(n·m) для хранения матрицы схожести
-        """
-        n_src = len(src_embeddings)
-        n_tgt = len(tgt_embeddings)
-
-        # Косинусное сходство через матричные операции (быстрее)
-        src_norm = src_embeddings / np.linalg.norm(src_embeddings, axis=1, keepdims=True)
-        tgt_norm = tgt_embeddings / np.linalg.norm(tgt_embeddings, axis=1, keepdims=True)
-        semantic_sim = np.dot(src_norm, tgt_norm.T)
-
-        # Позиционный бонус
-        src_positions = np.arange(n_src) / n_src
-        tgt_positions = np.arange(n_tgt) / n_tgt
-        position_matrix = 1 - np.abs(src_positions[:, np.newaxis] - tgt_positions[np.newaxis, :])
-
-        # Штраф за разницу в длине слов
-        src_lengths = np.array([len(w) for w in src_words])
-        tgt_lengths = np.array([len(w) for w in tgt_words])
-        length_diff = np.abs(src_lengths[:, np.newaxis] - tgt_lengths[np.newaxis, :])
-        max_length = np.maximum(src_lengths[:, np.newaxis], tgt_lengths[np.newaxis, :])
-        length_penalty = 1 - (length_diff / (max_length + 1))
-
-        # Комбинированный скор
-        similarity = (0.7 * semantic_sim +
-                      0.2 * position_matrix +
-                      0.1 * length_penalty)
-
-        return similarity
-
-    @staticmethod
-    def _bidirectional_filter(alignments, similarity_matrix, threshold):
-        """Для каждого source находит ровно один лучший target
-
-        Сложность: O(n·m) через векторизованные операции NumPy
-        Гарантия: каждый source имеет ровно 1 target
-        """
-        n_src = similarity_matrix.shape[0]
-
-        # Находим лучший target для каждого source (векторизовано)
-        best_tgt = np.argmax(similarity_matrix, axis=1)  # O(n·m) но быстро
-
-        # Создаем список выравниваний: каждый source получает ровно один лучший target
-        return [(src_idx, int(best_tgt[src_idx])) for src_idx in range(n_src)]

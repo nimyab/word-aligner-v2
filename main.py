@@ -2,16 +2,22 @@ import grpc
 from concurrent import futures
 import word_aligner_pb2_grpc
 from word_aligner_pb2 import AlignResponse
-from word_aligner import Aligner
+from word_aligner import WordAligner
 import signal
 import sys
 
-aligner = Aligner()
+aligner = WordAligner()
 
 
 class AlignmentServiceServicer(word_aligner_pb2_grpc.AlignmentServiceServicer):
     def Align(self, request, context):
-        return AlignResponse(alignments=aligner.align(request.source_text, request.target_text))
+        try:
+            return AlignResponse(alignments=aligner.align(request.source_text, request.target_text))
+        except Exception as e:
+            print(e)
+            context.set_details(str(e))
+            context.set_code(grpc.StatusCode.INTERNAL)
+            return AlignResponse()
 
 
 def serve(address: str):
