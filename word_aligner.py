@@ -6,7 +6,7 @@ from word_aligner_pb2 import AlignmentResult
 
 class WordAligner:
     def __init__(self):
-        # i f
+        # if
         # берем выравнивания i (итеративно ищет лучшие совпадения, начиная с пересечения fwd and rev)
         # и f (в этом выравнивании содержатся совпадения для всех слов из source)
         # в r находятся выравнивания для всех слов из target, но они не нужны, поэтому используем только 'if'
@@ -55,7 +55,12 @@ class WordAligner:
         alignments = self.aligner.get_word_aligns(src_text_split, target_text_split)
 
         method_alignments: list[AlignmentResult | None] = [None] * len(src_text_split)
+
         for method, pairs in alignments.items():
+            print(
+                f'method {method}; pairs len: {len(pairs)}; src len: {len(src_text_split)}; tgt len: {len(target_text_split)}'
+            )
+
             for src_idx, tgt_idx in pairs:
                 src_word = src_text_tokenize[src_idx]
                 target_word = target_text_tokenize[tgt_idx]
@@ -68,6 +73,7 @@ class WordAligner:
                     target_start=target_word[1],
                     target_end=target_word[2],
                 )
+
                 if method == 'itermax':
                     saved_item = method_alignments[src_idx]
                     if not saved_item:
@@ -94,4 +100,4 @@ class WordAligner:
                 elif method == 'fwd' and not method_alignments[src_idx]:
                     method_alignments[src_idx] = alignment_result
 
-        return method_alignments
+        return list(filter(lambda x: x, method_alignments))
