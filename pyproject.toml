@@ -1,0 +1,45 @@
+[project]
+name = "word-alignment"
+version = "2.0.0"
+description = "FastAPI service for word-level alignment with SimAlign"
+requires-python = ">=3.11,<3.15"
+dependencies = [
+    "fastapi==0.116.1",
+    "hf-xet==1.2.0",
+    "simalign==0.4",
+    "torch==2.9.1",
+    # SimAlign 0.4 predates the Transformers 5 API. Keep the compatible major
+    # version explicit instead of accepting a potentially breaking upgrade.
+    "transformers>=4.48,<5",
+    "uvicorn[standard]==0.35.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx==0.28.1",
+    "pytest==8.4.2",
+    "ruff==0.12.12",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["integration: loads the real SimAlign transformer model"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

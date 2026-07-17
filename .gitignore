@@ -48,6 +48,8 @@ coverage.xml
 *.py,cover
 .hypothesis/
 .pytest_cache/
+.uv-cache/
+.hf-cache/
 
 # Translations
 *.mo

@@ -1,47 +1,61 @@
-import grpc
-from concurrent import futures
-import word_aligner_pb2_grpc
-from word_aligner_pb2 import AlignResponse
+"""FastAPI entry point for the word-alignment service."""
+
+from functools import lru_cache
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, HTTPException
+from pydantic import BaseModel, ConfigDict, Field
+
 from word_aligner import WordAligner
-import signal
-import sys
-
-aligner = WordAligner()
 
 
-class AlignmentServiceServicer(word_aligner_pb2_grpc.AlignmentServiceServicer):
-    def Align(self, request, context):
-        try:
-            return AlignResponse(alignments=aligner.align(request.source_text, request.target_text))
-        except Exception as e:
-            print(e)
-            context.set_details(str(e))
-            context.set_code(grpc.StatusCode.INTERNAL)
-            return AlignResponse()
+class AlignRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    source_text: str = Field(min_length=1, max_length=50_000)
+    target_text: str = Field(min_length=1, max_length=50_000)
 
 
-def serve(address: str):
-    server = grpc.server(futures.ThreadPoolExecutor())
-    word_aligner_pb2_grpc.add_AlignmentServiceServicer_to_server(
-        AlignmentServiceServicer(), server
-    )
-    server.add_insecure_port(address)
-    server.start()
-    print('Starting server on {}'.format(address))
+class AlignmentResponseItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
 
-    def handle_sigint(sig, frame):
-        print("Stopping server...")
-        server.stop(grace=5)
-        sys.exit(0)
+    src_word: str
+    target_word: str
+    src_start: int = Field(ge=0)
+    src_end: int = Field(ge=0)
+    target_start: int = Field(ge=0)
+    target_end: int = Field(ge=0)
 
-    signal.signal(signal.SIGINT, handle_sigint)
 
+class AlignResponse(BaseModel):
+    alignments: list[AlignmentResponseItem]
+
+
+@lru_cache(maxsize=1)
+def get_aligner() -> WordAligner:
+    """Load the large transformer model once, on the first alignment call."""
+    return WordAligner()
+
+
+AlignerDependency = Annotated[WordAligner, Depends(get_aligner)]
+
+app = FastAPI(
+    title="Word Alignment API",
+    version="2.0.0",
+    description="Word-level source/translation alignment with character offsets.",
+)
+
+
+@app.get("/health", tags=["system"])
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.post("/v1/align", response_model=AlignResponse, tags=["alignment"])
+def align(request: AlignRequest, aligner: AlignerDependency) -> AlignResponse:
     try:
-        server.wait_for_termination()
-    except KeyboardInterrupt:
-        print('Stopping server...')
-        server.stop(0)
+        items = aligner.align(request.source_text, request.target_text)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
-
-if __name__ == '__main__':
-    serve('[::]:50051')
+    return AlignResponse(alignments=[AlignmentResponseItem.model_validate(item) for item in items])

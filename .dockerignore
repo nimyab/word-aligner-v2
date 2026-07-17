@@ -6,11 +6,7 @@ __pycache__
 .gitignore
 .venv
 venv
-*.md
-README*
 LICENSE*
-*.txt
-!requirements.txt
 tests/
 test/
 docs/
@@ -56,7 +52,6 @@ ENV/
 
 # Docker
 .dockerignore
-Dockerfile
 docker-compose*.yml
 
 # Logs

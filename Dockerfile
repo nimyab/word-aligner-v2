@@ -1,66 +1,46 @@
-FROM python:3.14-slim AS builder
+# syntax=docker/dockerfile:1
+FROM ghcr.io/astral-sh/uv:0.11.28 AS uv
+
+FROM python:3.12-slim AS builder
+
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy
 
 WORKDIR /app
 
-ENV PYTHONUNBUFFERED=1 \
+COPY --from=uv /uv /uvx /bin/
+COPY pyproject.toml uv.lock ./
+
+# The torch source in pyproject.toml is the official CPU-only wheel index.
+RUN uv sync --frozen --no-dev --no-install-project
+
+
+FROM python:3.12-slim AS runtime
+
+ENV PATH="/app/.venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONPATH=/app \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
-
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-        build-essential \
-        gcc \
-        g++ && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
-
-COPY requirements.txt .
-
-# Устанавливаем зависимости (torch CPU уже в requirements.txt)
-RUN python -m venv /venv && \
-    /venv/bin/pip install --no-cache-dir --upgrade pip && \
-    /venv/bin/pip install --no-cache-dir -r requirements.txt && \
-    find /venv -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true && \
-    find /venv -type f -name "*.pyc" -delete && \
-    find /venv -type f -name "*.pyo" -delete && \
-    rm -rf /root/.cache/pip
-
-FROM python:3.14-slim
-
-WORKDIR /app
-
-ENV PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONPATH=/app \
     CUDA_VISIBLE_DEVICES="-1" \
-    HF_HOME=/app/.cache
+    HF_HOME=/app/.cache/huggingface \
+    TOKENIZERS_PARALLELISM=false
 
-# Устанавливаем только необходимые runtime библиотеки
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends \
-        libgomp1 && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
+WORKDIR /app
 
-COPY --from=builder /venv /venv
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl libgomp1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 1000 appuser \
+    && mkdir -p /app/.cache/huggingface \
+    && chown -R appuser:appuser /app
 
-ENV PATH="/venv/bin:$PATH"
-
-COPY *.py *.pyi ./
-COPY proto ./proto
-
-RUN useradd -m -u 1000 appuser && \
-    mkdir -p /app/.cache && \
-    chown -R appuser:appuser /app
+COPY --from=builder --chown=appuser:appuser /app/.venv /app/.venv
+COPY --chown=appuser:appuser main.py word_aligner.py ./
 
 USER appuser
 
-EXPOSE 50051
+EXPOSE 8000
 
-# Healthcheck
-HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
-    CMD python -c "import grpc; channel = grpc.insecure_channel('localhost:50051'); channel.close()" || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD curl --fail --silent http://127.0.0.1:8000/health >/dev/null || exit 1
 
-CMD ["python", "main.py"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

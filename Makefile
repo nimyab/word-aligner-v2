@@ -1,7 +1,25 @@
-.PHONY: grpc-build docker-build docker-build-minimal docker-run docker-run-minimal docker-stop docker-logs docker-clean docker-rebuild docker-compare-sizes
+.PHONY: install lock run test lint format docker-build docker-run
 
-grpc-build:
-	python -m grpc_tools.protoc -I=proto/word_aligner --python_out=. --grpc_python_out=. --pyi_out=. proto/word_aligner/word_aligner.proto
+install:
+	uv sync
+
+lock:
+	uv lock
+
+run:
+	uv run uvicorn main:app --host 0.0.0.0 --port 8000
+
+test:
+	uv run pytest
+
+lint:
+	uv run ruff check .
+
+format:
+	uv run ruff format .
 
 docker-build:
 	docker build -t nimyab/word-aligner-v2:latest .
+
+docker-run:
+	docker run --rm -p 8000:8000 nimyab/word-aligner-v2:latest
