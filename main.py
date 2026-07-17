@@ -1,12 +1,12 @@
 """FastAPI entry point for the word-alignment service."""
 
 from functools import lru_cache
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from word_aligner import WordAligner
+from word_alignment import WordAligner
 
 
 class AlignRequest(BaseModel):
@@ -14,6 +14,8 @@ class AlignRequest(BaseModel):
 
     source_text: str = Field(min_length=1, max_length=50_000)
     target_text: str = Field(min_length=1, max_length=50_000)
+    source_language: Literal["ru", "en", "it", "de", "es"] | None = None
+    target_language: Literal["ru", "en", "it", "de", "es"] | None = None
 
 
 class AlignmentResponseItem(BaseModel):
@@ -41,7 +43,7 @@ AlignerDependency = Annotated[WordAligner, Depends(get_aligner)]
 
 app = FastAPI(
     title="Word Alignment API",
-    version="2.0.0",
+    version="1.0.0",
     description="Word-level source/translation alignment with character offsets.",
 )
 
@@ -54,7 +56,12 @@ def health() -> dict[str, str]:
 @app.post("/v1/align", response_model=AlignResponse, tags=["alignment"])
 def align(request: AlignRequest, aligner: AlignerDependency) -> AlignResponse:
     try:
-        items = aligner.align(request.source_text, request.target_text)
+        items = aligner.align(
+            request.source_text,
+            request.target_text,
+            request.source_language,
+            request.target_language,
+        )
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
 

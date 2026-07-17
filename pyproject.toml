@@ -1,24 +1,23 @@
 [project]
 name = "word-alignment"
-version = "2.0.0"
-description = "FastAPI service for word-level alignment with SimAlign"
-requires-python = ">=3.11,<3.15"
+version = "1.0.0"
+description = "FastAPI service for multilingual word alignment with Hugging Face"
+requires-python = "==3.14.*"
 dependencies = [
-    "fastapi==0.116.1",
-    "hf-xet==1.2.0",
-    "simalign==0.4",
-    "torch==2.9.1",
-    # SimAlign 0.4 predates the Transformers 5 API. Keep the compatible major
-    # version explicit instead of accepting a potentially breaking upgrade.
-    "transformers>=4.48,<5",
-    "uvicorn[standard]==0.35.0",
+    "fastapi",
+    "hf-xet",
+    "regex",
+    "sentencesplit",
+    "torch",
+    "transformers",
+    "uvicorn",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx==0.28.1",
-    "pytest==8.4.2",
-    "ruff==0.12.12",
+    "httpx",
+    "pytest",
+    "ruff",
 ]
 
 [[tool.uv.index]]
@@ -35,11 +34,12 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-markers = ["integration: loads the real SimAlign transformer model"]
+markers = ["integration: loads the real Hugging Face alignment model"]
 
 [tool.ruff]
 line-length = 100
-target-version = "py311"
+target-version = "py314"
+preview = true
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]
